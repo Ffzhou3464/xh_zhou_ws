@@ -1,0 +1,21 @@
+# Catkin build/runtime output
+/build/
+/devel/
+/logs/
+/validation_logs/
+
+# ROS recordings and generated files
+*.bag
+*.pyc
+__pycache__/
+output.mp3
+*.log
+/tmp/
+
+# IDE/editor state
+.vscode/
+.idea/
+
+# Local credentials and speech SDK authorization data
+**/API_KEY*.py
+msc/

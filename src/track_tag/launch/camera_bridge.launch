@@ -1,0 +1,22 @@
+<launch>
+  <!-- ======================================================================
+       camera_bridge.launch —— Orbbec Astra 桥接为老相机接口 (2026-09-27)
+       作用: 新相机(Orbbec)的输出"伪装"成老相机话题, OCR/VLM/AR 零修改
+         /camera/color/image_raw   -> /usb_cam/image_raw     (OCR/VLM/find_object)
+         /camera/color/camera_info -> /usb_cam/camera_info   (AR)
+         image_proc 生成 /usb_cam/image_rect_color (AR 需要)
+       注意: 老相机(usb_cam)必须先停掉, 否则话题冲突!
+       ====================================================================== -->
+
+  <!-- 彩色原图: 直接转发 -->
+  <node pkg="topic_tools" type="relay" name="bridge_image"
+        args="/camera/color/image_raw /usb_cam/image_raw" output="screen"/>
+  <node pkg="topic_tools" type="relay" name="bridge_info"
+        args="/camera/color/camera_info /usb_cam/camera_info" output="screen"/>
+
+  <!-- AR 需要的去畸变图: 用新相机的内参对彩色图做 image_proc rect -->
+  <node pkg="image_proc" type="image_proc" name="usb_cam_proc" ns="usb_cam" output="screen">
+    <remap from="image_raw" to="/camera/color/image_raw"/>
+    <remap from="camera_info" to="/camera/color/camera_info"/>
+  </node>
+</launch>

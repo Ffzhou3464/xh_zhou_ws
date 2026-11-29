@@ -1,0 +1,14 @@
+<launch>
+    <!-- 加载自适应调参参数文件到节点私有命名空间 -->
+    <rosparam file="$(find robot_slam)/params/carto/adaptive_teb_params.yaml" command="load" ns="adaptive_tuner" />
+
+    <!-- 启动自适应调参节点（修正后） -->
+    <node name="adaptive_tuner" 
+          pkg="robot_slam" 
+          type="adaptive_teb_tuner.py"
+          launch-prefix="python2"
+          output="screen">
+        <!-- 若需覆盖激光雷达话题，取消注释并修改 -->
+        <!-- <param name="scan_topic" value="/scan_filtered" /> -->
+    </node>
+</launch>

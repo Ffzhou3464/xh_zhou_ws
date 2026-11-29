@@ -1,0 +1,462 @@
+<launch>
+  <!-- ########################################################################## -->
+  <!-- multi_goal.launch - 导航主参数表 -->
+  <!--  -->
+  <!-- 结构: 本文件只启动 robot_slam/main.py 一个节点, 所有参数由它读取。 -->
+  <!-- 参数分 17 组, 每组前有说明; 个别参数另起一行注明要点。 -->
+  <!-- 参数都已核对: 当前代码不读取的旧参数已删除, 保留的均为实际生效项。          -->
+  <!-- 改点位: goalListX/Y/Yaw 三个数组必须同步改, 长度与顺序一一对应。 -->
+  <!-- 改完校验: python2 -c "import xml.etree.ElementTree as ET; ET.parse('本文件')" -->
+  <!-- ########################################################################## -->
+  <node name="navigation_node" pkg="robot_slam" type="main.py" output="screen">
+
+    <!-- ==================================================================== -->
+    <!-- 一、目标点列表 -->
+    <!--   14 个点共用三组数组, 顺序与长度必须一一对应; 改任何点位都要三组同改。 -->
+    <!-- ==================================================================== -->
+    <param name="goalListX" value="1.264, 1.264, 1.264, 1.682, 1.682, 1.682, 2.078, 2.078, 2.078, 0.15, 1.70, 3.10, 1.70, 0.12" />
+    <!--       14 个目标点的 X 坐标(米), 逗号分隔。索引 0~8=九宫格任务点(顺序: 左下→右下→…), 9~12=线索点9 -->
+    <!--       ~12, 13=终点。数组长度必须与 goalListY/goalListYaw 完全一致 -->
+    <!--       改点位必须三个数组同步改 -->
+    <param name="goalListY" value="1.10, 1.55, 1.95, 1.10, 1.50, 1.92, 1.10, 1.52, 2.00, 1.55, 2.75, 1.55, 0.14, 3.15" />  <!-- 14 个目标点的 Y 坐标(米), 与 goalListX 一一对应 -->
+    <!--       第 13 个值(索引12, 线索点12)当前为 0.15, 由用户手工设定 -->
+    <param name="goalListYaw" value="90, 90, 90, 90, 90, 90, 90, 90, 90, 90, 0, -90, -180, 90" />
+    <!--       14 个目标点的停靠朝向(度, 0=朝东/90=朝北/-90=朝南/180=朝西)。任务点会先摆正到这个朝向再直驱进入 -->
+
+    <!-- ==================================================================== -->
+    <!-- 二、精停判定 / 导航超时 -->
+    <!--   精停的"停准"= 位置容差 + 朝向容差 + 稳定帧数 同时满足。 -->
+    <!-- ==================================================================== -->
+    <param name="xy_tolerance" value="0.05" />
+    <!--       精停判定的位置容差(米): 距目标小于此值且朝向也达标, 连续稳定若干帧后算停准 -->
+    <param name="yaw_tolerance" value="0.04" />
+    <!--       精停判定的朝向容差(弧度, 0.04rad≈2.3度), 与 xy_tolerance 同时满足才算停准 -->
+    <param name="nav_timeout" value="30.0" />
+    <!--       单段 move_base 导航超时(秒)。正常约 16s 到达; 超时后触发卡死兜底逻辑, 避免整场吊死 -->
+    <!--       配合 stuck_check_* 使用 -->
+
+    <!-- ==================================================================== -->
+    <!-- 三、近距离直驱 -->
+    <!--   直驱 = 朝目标点的直线逼近(P 控制 + 分段限速), 到 close_range_tolerance 后交给精停。 -->
+    <!-- ==================================================================== -->
+    <param name="close_range_direct_dist" value="1" />  <!-- [已读取但未参与判定] 原设计用于触发直驱的距离阈值(米) -->
+    <!--       当前直驱由 park_at_point 的流程与 task_direct_first_max 控制 -->
+    <param name="close_range_direct_timeout" value="9.0" />
+    <!--       近距直驱超时(秒)。以 0.2m/s 计最多走约 1.8m, 超过这个距离的直驱必然超时 -->
+    <!--       优先直驱门限 task_direct_first_max 据此设为 0.9m -->
+    <param name="close_range_kp" value="1.2" />
+    <!--       直驱速度 P 控制增益: 期望速度 = kp × 到目标距离, 再受最大速度限制 -->
+    <param name="close_range_max_v" value="0.2" />  <!-- 直驱最大线速度(米/秒), 也受底盘实际输出能力限制 -->
+    <param name="close_range_slow_dist" value="0.10" />  <!-- 距目标小于此值时降速到 close_range_slow_v(米) -->
+    <param name="close_range_slow_v" value="0.12" />  <!-- 减速段的线速度(米/秒) -->
+    <param name="close_range_precise_dist" value="0.1" />  <!-- 距目标小于此值进入极慢段(米) -->
+    <param name="close_range_precise_v" value="0.080" />  <!-- 极慢段的线速度(米/秒) -->
+    <param name="close_range_tolerance" value="0.12" />  <!-- 直驱的到达判定(米): 距目标小于此值即认为已贴近, 交给精停微调 -->
+    <!--       精停再负责最后 5cm 与朝向 -->
+    <param name="close_range_no_progress_max" type="int" value="55" />
+    <!--       无进展退出计数(周期, int): 连续这么多个 20Hz 周期位移变化 <2mm 且前方有障碍, 判被挡/卡住 -->
+    <!--       55 周期 ≈ 2.75 秒 -->
+
+    <!-- ==================================================================== -->
+    <!-- 四、直驱挡路 → 改导航 -->
+    <!--   判断行进方向上是否被障碍挡住; 挡住就切 move_base 重新规划。 -->
+    <!-- ==================================================================== -->
+    <param name="direct_block_enable" value="true" />  <!-- 直驱挡路检测总开关: 行进方向有障碍且在剩余路程内 → 改走导航 -->
+    <param name="direct_block_dist" value="0.26" />  <!-- 挡路判定距离(米): 行进方向窄扇区激光净空小于此值算被挡(2026-10-26 由0.22外扩4cm) -->
+    <!--       激光近场盲区约 35cm, 更近的障碍看不见, 见 direct_blind_dist -->
+    <param name="direct_block_sector" value="30.0" />  <!-- 挡路检测扇区宽度(度): 以行进方向为中心, 左右各取一半 -->
+    <param name="direct_block_margin" value="0.05" />
+    <!--       挡路余量(米): 障碍要进入"剩余路程 + 此余量"范围内才判挡路, 防止远处无关障碍误触发 -->
+    <param name="direct_block_ticks" type="int" value="8" />
+    <!--       挡路需连续满足的周期数(int, 20Hz): 8 ≈ 0.4 秒, 用于防抖动误判 -->
+    <param name="direct_block_goal_zone" value="0.30" />
+    <param name="direct_block_handoff_dist" value="0.60" />
+    <!--       距目标在此距离内被判"挡路"时不放弃, 改为交给精停收尾(米); 0=关闭 -->
+    <!--       目标保护圈半径(米): 距目标小于此值时不切导航, 受阻则提前交给精停(任务盒就在目标处) -->
+    <!--       任务点模式另有 task_block_guard 区分板子/任务盒 -->
+    <param name="direct_fallback_nav" value="true" />  <!-- 直驱被挡后是否改走 move_base 导航绕行 -->
+
+    <!-- ==================================================================== -->
+    <!-- 五、旋转扫掠保护 -->
+    <!--   转向时车体对角会扫过四周, 净空不足时禁止旋转, 避免撞板。 -->
+    <!-- ==================================================================== -->
+    <param name="rot_clear_dist" value="0.26" />  <!-- v2026-10-25 旋转扫掠保护, 比侧向停车阈值留额外余量(车角扫过范围大于车宽) -->
+
+    <!-- ===== 直驱专用激光安全 (2026-10-25) ===== -->
+    <!-- 车体 30(宽)x35(长)cm, 激光中心偏前 1cm => 车头 0.185m / 车尾 0.165m / 车侧 0.150m。
+         过滤链(car_body_box x±0.22 y±0.20)决定可视下限: 正前 0.220m / 侧身 0.200m。
+         以下 4 值 = 可视下限 + 45mm (2026-10-26 用户要求全面外扩 4cm, 原为 +5mm);
+         仅近距直驱使用, 其他场景仍用上方通用值。 -->
+    <param name="direct_front_stop_dist" value="0.235" />  <!-- 直驱前进停车: 车头余量约 8cm -->
+    <param name="direct_front_slow_dist" value="0.34" />   <!-- 直驱前进减速带 -->
+    <param name="direct_side_stop_dist" value="0.235" />   <!-- 直驱横移停车: 车侧余量约 9.5cm -->
+    <param name="direct_side_rear_stop" value="0.32" />
+    <!--       直驱"斜后方"(125~175°)停车阈值(m)。2026-10-29 新增 -->
+    <!--       用户反馈: 向左右后方直驱时会撞到板子才触发保护。车角在斜后方更突出,
+         用比侧身(direct_side_stop_dist=0.245)更严的值 -->
+    <param name="direct_rot_clear_dist" value="0.28" />    <!-- 直驱旋转扫掠保护 -->
+
+    <!-- ===== 窄口找缝失败后倒车重试 (2026-10-26) ===== -->
+    <param name="gap_backup_dist" value="0.20" />   <!-- 找缝失败后倒车距离(m) -->
+    <param name="gap_backup_v" value="0.08" />      <!-- 倒车速度(m/s) -->
+    <param name="gap_backup_rear_stop" value="0.19" />  <!-- 倒车正后方停车距离(m): 2026-10-28 独立于前向的0.25, 原值导致后方0.24m一步都退不了 -->
+
+    <!-- ===== 直冲正前方激光保护 (2026-10-26) ===== -->
+    <!-- gap_cross_stop_dist(0.14) 低于过滤后正前可视下限(0.220m), 永不触发;
+         本参数给"直穿/直冲"一个真正可达的前向急停阈值(可视下限 + 5mm)。 -->
+    <param name="cross_front_stop_dist" value="0.225" />  <!-- 直冲正前方急停(激光中心距约 0.225m, 车头余量约 4cm) -->
+    <!--       车体半对角线约 0.24m, 取 0.36 留余量 -->
+    <param name="precise_rot_clear" value="0.24" />  <!-- 精停旋转保护(米): 只看侧后方, 正前方是任务盒不参与拦截 -->
+    <!--       允许在贴近任务盒时原地对准朝向 -->
+    <param name="scan_yaw_offset" value="0.0" />  <!-- 激光安装角修正(度): 激光坐标系相对车头 0° 的偏转角 -->
+    <!--       用 rosrun tf tf_echo base_footprint laser_link 查看 yaw -->
+
+    <!-- ==================================================================== -->
+    <!-- 六、路径跟随直驱（试验，当前关闭） -->
+    <!--   取全局路径做纯追踪, 能按地图绕开板; 需实车验证后再启用。 -->
+    <!-- ==================================================================== -->
+    <param name="path_follow_enable" value="false" />
+    <!--       路径跟随直驱开关: 取 move_base 全局路径低速跟随, 能按地图绕开门/板 -->
+    <!--       试验方案, 当前关闭; 关闭时走 close_range_direct_drive -->
+    <param name="path_follow_lookahead" value="0.15" />  <!-- 纯追踪前视距离(米) -->
+    <param name="path_follow_max_v" value="0.12" />  <!-- 路径跟随最大速度(米/秒) -->
+    <param name="path_follow_kp" value="1.0" />  <!-- 路径跟随横向 P 增益 -->
+    <param name="path_follow_timeout" value="25.0" />  <!-- 路径跟随超时(秒) -->
+    <param name="path_follow_replan_period" value="1.0" />  <!-- 重新取全局路径的周期(秒) -->
+    <param name="path_follow_plan_service" value="move_base/make_plan" />
+    <!--       全局规划服务名, 调用 move_base/make_plan 只读规划不执行 -->
+
+    <!-- ==================================================================== -->
+    <!-- 七、精停（PD 微调） -->
+    <!--   精停负责最后几厘米的位置与朝向微调, 是每次停靠的收尾步骤。 -->
+    <!-- ==================================================================== -->
+    <param name="pd_trigger_dist" value="0.8" />  <!-- [已不参与主流程] 原设计: 距目标超过此值先导航再精停 -->
+    <!--       现由 park_at_point 新流程(直驱优先→导航兜底)控制 -->
+    <param name="pd_timeout" value="10.0" />
+    <!--       精停超时(秒): 超时后若位置与朝向都在放宽容差内则判成功, 否则判失败 -->
+    <param name="pd_max_v" value="0.18" />  <!-- 精停最大线速度(米/秒) -->
+    <param name="pd_min_v" value="0.05" />  <!-- 精停最小线速度(米/秒): 近距离时仍以此速度蠕动 -->
+    <!--       可能顶到障碍, 由近场盲区保护兜底 -->
+    <param name="pd_kp_angular" value="2.4" />
+    <!--       精停角速度 P 增益: 角速度 = kp × 朝向误差, 限幅 ±0.45rad/s -->
+    <param name="pd_stable_frames" value="8" />
+    <!--       精停稳定帧数(周期, 20Hz): 位置与朝向同时达标需连续保持这么多帧才算停准 -->
+    <!--       8 帧 ≈ 0.4 秒 -->
+    <param name="pd_acc_linear" value="0.38" />  <!-- 精停线加速度限制(米/秒²), 用于速度平滑, 防顿挫 -->
+    <param name="pd_timeout_yaw_tol" value="8.0" />
+    <!-- ===== 直穿转向(2026-10-25 弯道转不过来) ===== -->
+    <param name="gap_cross_turn_gain" value="2.2" />   <!-- 直穿偏航修正增益(原硬编码1.2, 提高应对缓弯) -->
+    <param name="gap_cross_turn_max" value="0.45" />   <!-- 直穿偏航修正限幅 rad/s(原硬编码0.15) -->
+    <param name="gap_cross_shift_gain" value="1.5" />  <!-- 直穿横移修正增益(原硬编码1.5) -->
+    <param name="gap_cross_shift_max" value="0.06" />  <!-- 直穿横移限幅 m/s(原硬编码0.06) -->
+    <!-- ===== 直穿稳定化(2026-10-26): 航向闭环 + 单侧门控 + 滤波/迟滞/斜率限制 ===== -->
+    <param name="cross_head_gain" value="1.8" />       <!-- 航向闭环 P 增益(角速度/航向误差) -->
+    <param name="cross_head_damp" value="0.25" />      <!-- 航向闭环阻尼(角速度反馈系数) -->
+    <param name="cross_yaw_deadband_deg" value="1.0" />  <!-- 航向修正死区(度): 误差小于此值不转 -->
+    <param name="cross_wz_max" value="0.45" />         <!-- 直穿角速度限幅(rad/s), 与原 gap_cross_turn_max 一致 -->
+    <param name="cross_wz_slew" value="1.2" />         <!-- 角速度斜率限制(rad/s²): 防止瞬时甩头 -->
+    <param name="cross_side_visible" value="0.75" />   <!-- 两侧侧向均小于此值(m)才启用左右距离差修正 -->
+    <param name="cross_side_ema" value="0.35" />       <!-- 侧向距离 EMA 平滑系数 -->
+    <param name="cross_off_deadband" value="0.01" />   <!-- 左右距差死区(m): 小于此值不修正 -->
+    <param name="cross_off_turn" value="1.0" />        <!-- 居中修正角速度增益(rad/s per m) -->
+    <param name="cross_off_turn_max" value="0.25" />   <!-- 居中修正角速度上限(rad/s) -->
+    <param name="cross_urgent_dist" value="0.235" />   <!-- 贴边补偿触发距离(m): 0.255 解除, 带迟滞 -->
+    <param name="cross_side_wall_gap" value="0.22" />
+    <!--       贴"长直墙"保持的间距(米)。2026-10-30 由 0.30 调到 0.26: -->
+    <!--       用户反馈"离长墙太远、另一侧蹭到板子", 说明目标值本身偏大。 -->
+    <!--       0.26 比过滤链下限 0.24 高 2cm, 兼顾能看见 + 贴得够近 -->
+    <param name="cross_side_blind_dist" value="0.24" />
+    <param name="cross_hug_gain" value="4.0" />
+    <!--       贴墙间距的横移 P 增益(m/s per m)。2026-10-30 新增 -->
+    <!--       用户反馈"车离长墙太远"-> 原 shift_gain=1.5/max=0.06 贴合太弱 -->
+    <param name="cross_hug_max" value="0.18" />
+    <!--       贴墙横移速度上限(m/s): 0.12 约为原 0.06 的两倍 -->
+    <!--       参考墙"无回波"时按此值处理(米)。取激光过滤链下限 -->
+    <!--       2026-10-30: 贴墙目标 0.30 离可视下限 0.24 只有 6cm 余量, 再近就看不见墙了 -->
+    <param name="cross_blind_ratio_max" value="0.30" />
+    <!--       某侧无回波点占比超过此值时, 判定"该侧看不见", 不作为贴墙参考 -->
+    <!--       防止"整侧 inf 被填成常数 -> 离散度为0 -> 误判成最平整的墙" -->
+    <!--       直穿时贴"长直墙"保持的间距(m)。2026-10-28 新增, 替代"走几何中线" -->
+    <!--       窄口常一边地图长墙一边带直角凸出的板: 走中线会正对板角蹭上, 贴长墙走离板角最远 -->
+    <param name="cross_flatness_thresh" value="0.08" />
+    <!--       墙体平整度阈值(m): 侧向扇区内距离 p90-p10 小于此值判为"平直长墙" -->
+    <!--       0.05 可识别 5cm 以上凸出; 长直墙实测约 0.01~0.03(含噪声) -->
+    <!--       用于稳定识别哪边该贴; 两侧都平/都跳变时退回走中线 -->
+    <param name="cross_urgent_bias" value="0.15" />    <!-- 贴边补偿角速度(rad/s), 方向=远离近墙 -->
+    <param name="cross_shift_guard" value="0.20" />   <!-- 直穿横移保护阈值(m): 旧 0.18 低于激光可视下限永不触发 -->
+    <!--       精停超时判成功允许的朝向偏差(度): 原实现只看距离, 现要求位置与朝向都达标 -->
+
+    <!-- ==================================================================== -->
+    <!-- 八、激光安全（直驱用标准阈值） -->
+    <!--   直驱阶段的安全层。注意激光近场(约 35cm 内)被过滤链丢弃, 见"近场盲区保护" -->
+    <!--   。 -->
+    <!-- ==================================================================== -->
+    <param name="front_stop_dist" value="0.25" />  <!-- v2026-10-25 按车体30x35+超5cm重设: 激光中心->车头0.185m, 过滤后前向可视下限0.220m, 取0.225(车头余量4cm) -->
+    <!--       近场盲区 < 约35cm 时激光读不到, 由 direct_blind_dist 补 -->
+    <param name="front_slow_dist" value="0.35" />  <!-- v2026-10-25 减速带, 比停车阈值留 0.075m 提前量 -->
+    <param name="front_slow_v" value="0.034" />  <!-- 前方减速后的速度(米/秒) -->
+    <param name="side_stop_dist" value="0.20" />  <!-- v2026-10-25 按车体30x35+超5cm重设: 激光中心->车侧0.150m, 过滤后侧向可视下限0.200m, 取0.205(侧向余量5.5cm) -->
+    <param name="side_rear_stop" value="0.24" />
+    <!--       通用"斜后方"(125~175°)停车阈值(m): 2026-10-29 新增, 用于非直驱场景 -->
+    <!--       精停横移也复用它 -->
+    <param name="any_stop_dist" value="0.06" />  <!-- 任意方向全停距离(米): 车体周围任一方向小于此值立即全停 -->
+
+    <!-- ==================================================================== -->
+    <!-- 九、激光安全（精停用放宽阈值） -->
+    <!--   精停时前方就是任务盒, 允许比直驱更贴近。 -->
+    <!-- ==================================================================== -->
+    <param name="precise_front_stop" value="0.215" />  <!-- 精停正前方停车距离(米): 放宽阈值, 允许贴近任务盒 -->
+    <!--       但同样受近场盲区限制, 见 pd_blind_creep_v -->
+    <param name="precise_any_stop" value="0.21" />  <!-- 精停任意方向全停距离(米) -->
+
+    <!-- ==================================================================== -->
+    <!-- 十、坐标系与话题 -->
+    <!--   改这些必须与 URDF / tf 配置一致, 否则定位失效。 -->
+    <!-- ==================================================================== -->
+    <param name="scan_topic" value="/scan_filtered" />
+    <!--       激光话题名: 激光经 box_filter 过滤后发布到此(已剔除车体与近场点) -->
+    <param name="map_frame" value="map" />  <!-- 地图坐标系名, 定位与目标点均基于此坐标系 -->
+    <param name="base_frame" value="base_footprint" />  <!-- 机器人基座坐标系名, 用于 map→base 查位姿 -->
+
+    <!-- ==================================================================== -->
+    <!-- 十一、启动 -->
+    <!--   false = 等待语音/外部信号启动比赛流程。 -->
+    <!-- ==================================================================== -->
+    <param name="auto_start" value="false" />
+    <!--       自动开始开关(false): 为 false 时等待语音/外部信号才启动比赛流程 -->
+
+    <!-- ===== 开场动作(左转+直行), 两车通用, 由开关控制 ===== -->
+    <param name="match_start_enable" value="true" />
+    <!--       开场动作总开关(true=启用, false=不执行); 改完重启导航节点生效 -->
+    <param name="voice_start_timeout" value="30.0" />
+    <!--       leader 等语音"开始"的超时(秒): 超时则兜底开始(按1不算开始) -->
+    <param name="start_announce_gap" value="1.2" />
+    <!--       收到开始信号后, 播报"比赛开始"到出发之间的等待(秒): 让音频先出声再跑 -->
+    <param name="match_start_turn_deg" value="90.0" />
+    <param name="match_start_turn_tol" value="1.0" />
+    <!--       开场左转的精度要求(度): 1.0 = 残余≤1°; 超过则不直行(防撞边墙) -->
+    <param name="match_start_turn_timeout" value="15.0" />
+    <!--       开场左转的总超时(秒), 含 3 轮精调 -->
+    <!--       开场左转角度(度): 90=原地左转90度; 负数=右转; 0=不转 -->
+    <param name="match_start_forward_cm" value="150.0" />
+    <!--       开场左转后直行距离(厘米): 0=不直行 -->
+    <param name="match_start_speed" value="0.30" />
+    <!--       开场直行速度(米/秒), 底盘实际兑现约65% -->
+
+    <!-- ==================================================================== -->
+    <!-- 十二、线索点 -->
+    <!--   线索点只关心"走到附近且车头对准", 相机水平半角约 25°。 -->
+    <!-- ==================================================================== -->
+    <param name="clue_arrive_dist" value="0.05" />  <!-- 线索点到达判定距离(米): 2026-10-28 由0.35收紧到0.05 -->
+    <!--       用户要求: 停歪了相机就看不到线索图, 必须位置 ≤5cm -->
+    <param name="clue_retry_max" value="1" />  <!-- 每个线索点最多重试次数(int): 未到达或朝向不达标时重试 -->
+    <!-- ===== 跨车线索分工 (2026-10-31) ===== -->
+    <!--   两车同时跑: 2号车负责线索1/2(leader), 1号车负责线索3/4(follower) -->
+    <!--   follower 识别完把答案推给 leader; leader 汇总4条后跑任务点+终点 -->
+    <!--   clue_role="solo" 时行为与单车站完全一致 -->
+    <param name="clue_role" value="leader" />
+    <param name="clue_subset" value="1,2" />
+    <param name="clue_sync_port" value="8765" />
+    <param name="clue_peer_ip" value="192.168.1.113" />
+    <!--       leader(2号车) 把"开始信号"发给谁: 1号车 IP -->
+    <!--       注意: 默认值是本机 117, 不配就会发给自己, follower 收不到 -->
+    <param name="clue_wait_timeout" value="180.0" />
+    <param name="clue_start_timeout" value="300.0" />
+    <!--       (leader 不等待, 此参数仅 follower 使用) -->
+    <!--       leader 等 follower 答案的超时(秒) -->
+    <param name="clue_use_pd_park" value="true" />
+    <!--       线索点到达后是否用精停收位置+朝向(2026-10-28 新增) -->
+    <!--       导航只能送到附近(几十厘米), 5cm 精度必须靠精停; 精停只做一次以保证速度 -->
+    <param name="clue_pd_xy_tol" value="0.03" />
+    <!--       线索点精停的位置容差(m): 3cm 优于要求的 5cm, 留判定余量 -->
+    <!--       朝向沿用全局 yaw_tolerance(0.04rad≈2.3°), 优于要求的 ±5° -->
+
+    <!-- ==================================================================== -->
+    <!-- 十三、窄口：对准与直穿 -->
+    <!--   窄口相关机制(实车已验证): 导航中提前发现窄口→停车对准中线→低速直穿→重新导航; -->
+    <!--    卡死时也会找缝直穿。 -->
+    <!-- ==================================================================== -->
+    <param name="gap_align_shift_v" value="0.06" />
+    <!--       窄口对准受阻时的平移脱困速度(米/秒): 旋转被保护拦停时靠横移调整位置 -->
+    <param name="gap_align_tol_deg" value="2.5" />  <!-- 窄口对准缝中心的容差(度); 2026-10-25 由 4.0 收紧减少斜穿蹭板 -->
+    <param name="clue_arrive_yaw" value="5.0" />
+    <!--       线索点到达判定朝向(度): 2026-10-28 由25.0收紧到5.0(用户要求 ±5°) -->
+    <!--       线索点到达判定朝向偏差(度): 相机水平半角约 25°, 超过则线索出画 -->
+    <!--       与 look-at 朝向无关, 这里比对的是 goalListYaw -->
+    <param name="clue_align_yaw" value="3.0" />  <!-- 到点后对准朝向容差(度): 2026-10-28 由12.0收紧到3.0, 给5°判定留余量 -->
+    <param name="gap_cross_enable" value="true" />  <!-- 找缝对准直穿开关: 卡死时先找缝对准再穿过去, 而不是硬顶 -->
+    <param name="gap_proactive_enable" value="true" />
+    <!--       主动窄口检测开关: 导航途中提前发现窄口并停车对准, 而非贴到口边才处理 -->
+    <!--       实车验证有效的关键机制 -->
+    <param name="gap_proactive_min" value="0.35" />  <!-- 主动检测的最小距离(米): 障碍比这更近就不算"提前发现" -->
+    <param name="gap_proactive_max" value="1.6" />  <!-- 主动检测的最大距离(米): 超过此距离不干预 -->
+    <!--       直驱上限 1.8m, 设 1.6 留余量 -->
+    <param name="gap_proactive_max_off_deg" value="20.0" />
+    <!--       2026-10-28 由 8.0 放宽到 20.0: 车斜着接近窄口时偏角常达 10~20°, -->
+    <!--       8° 根本触发不了, 车只会一路斜蹭到卡死。放宽后才能"先停车转正再进"。 -->
+    <!--       允许的缝中心最大偏角(度)。2026-10-28 由 25.0 收紧到 8.0(用户要求): -->
+    <!--       25° 时路径侧面的门框/孤立板边缘会被误判为窄口, 车正常行驶就被中止去对准, -->
+    <!--       旋转被拦→倒车重来, 每次白花约 10 秒。收紧后只处理车头正对的缝。 -->
+    <param name="gap_proactive_min_deg" value="8.0" />
+    <param name="gap_proactive_start_sec" value="999.0" />
+    <param name="goal_gap_start_sec" value="8.0" />
+    <!--       终点专用窄口检测门槛(秒): 终点常在场地边缘窄口, 单独提前触发 -->
+    <!--       其它点仍由上面的 gap_proactive_start_sec(999=关闭)控制 -->
+    <param name="goal_gap_handoff_enable" value="true" />
+    <!--       终点段距目标<0.6m 时是否仍走 GapCross 直穿窄口(否则直接近距直驱) -->
+    <!--       窄口"提前检测"启动时刻(秒)。2026-10-28 设为 999 = 关闭本机制。 -->
+    <!--       历史唯一跑通的那轮(02:04) GapProactive 触发 0 次, 全靠导航自己钻进窄口; -->
+    <!--       改成 1.0 秒后反而在起点把门框误判成窄口 -> 停车对不准 -> 倒车又退不出 -> 卡死。 -->
+    <param name="gap_align_turn_max" value="1.2" />
+    <!--       对准窄口的角速度上限(rad/s): 2026-10-28 新增, 原硬编码 0.6 太慢 -->
+    <param name="gap_align_block_giveup" type="int" value="40" />
+    <!--       对准旋转连续被拦多少次(20Hz, 40≈2秒)才放弃; 原实现一转被拦就放弃 -->
+  <!-- 缝的最小角宽度(度): 太窄的凹陷不算窄口 -->
+    <param name="gap_proactive_fail_backup_enable" value="true" />
+    <!--       主动窄口对准失败后是否先倒车拉开距离(2026-10-26) -->
+    <!--       车已贴近板子时原地重发导航会继续贴板蹭; 2026-10-27 实车顶动终点的板子把路堵死 -->
+    <param name="gap_proactive_fail_backup_dist" value="0.15" />  <!-- 对准失败后倒车距离(m) -->
+    <param name="gap_proactive_fail_backup_v" value="0.06" />     <!-- 对准失败后倒车速度(m/s) -->
+    <param name="gap_cross_max_dist" value="0.55" />  <!-- 单次直穿最大距离(米): 穿这么远后交还导航重新规划 -->
+    <param name="gap_cross_side_stop" value="0.18" />
+    <!--       直穿侧向急停(米): 左右侧 55~125° 扇区净空小于此值且左右不均时禁止直行 -->
+    <!--       居中贴板是 40cm 窄道的正常状态 -->
+    <param name="gap_cross_stop_dist" value="0.14" />  <!-- 直穿正前方急停(米): 正前 ±10° 小于此值立即停止直穿 -->
+    <param name="gap_cross_v" value="0.20" />  <!-- 直穿速度(米/秒) -->
+    <param name="gap_backup_side_stop" value="0.20" />  <!-- 倒车侧后方保护带(m): 侧后方近于此值才拦, 正后方单独判定 -->
+    <!--       单侧绕行已于 2026-10-27 按用户要求删除, 找缝失败只保留"倒车后重试", 仍失败则放弃该段 -->
+    <param name="gap_find_max_dist" value="1.2" />  <!-- 找缝时视为"有墙"的最大距离(米): 超过此距离的读数不参与判墙 -->
+    <param name="gap_min_wall_dist" value="0.18" />  <!-- 缝两侧墙的最小距离(米): 两侧都要有实体才算缝 -->
+    <param name="gap_min_physical_width" value="0.30" />
+    <!--       缝的最小物理宽度(米): 由角宽度 × 距离估算, 车宽 0.33 需留余量 -->
+
+    <!-- ==================================================================== -->
+    <!-- 十四、卡死检测与直驱兜底（含参数松绑） -->
+    <!--   核心机制: 导航卡死会立刻被发现并转入直驱兜底, 不必等超时; relief 会在卡 -->
+    <!--   住时临时松绑参数并在结束时恢复。 -->
+    <!-- ==================================================================== -->
+    <param name="relief_cost_factor" value="-1.0" />
+    <!--       松绑后 GlobalPlanner cost_factor(-1=不调) -->
+    <param name="relief_costmap_infl" value="0.0" />
+    <!--       松绑后 global costmap inflation_radius(0=不调) -->
+    <!--       当前 0, 即不改 costmap -->
+    <param name="relief_enable" value="true" />
+    <!--       参数临时松绑开关: 导航中卡住时临时调低 TEB 膨胀等参数让车敢过, 导航结束自动恢复 -->
+    <param name="relief_min_obs" value="0.01" />  <!-- 松绑后 TEB min_obstacle_dist(米) -->
+    <param name="relief_move_thresh" value="0.05" />  <!-- 卡住判定的位移阈值(米): 窗口内净位移小于此值算卡住 -->
+    <param name="relief_path_ratio" value="2.0" />  <!-- 卡住判定的震荡比: 路径长/净位移超过此值算原地打转 -->
+    <param name="relief_stuck_sec" value="5.0" />  <!-- 卡住判定时间窗(秒) -->
+    <param name="relief_teb_infl" value="0.04" />  <!-- 松绑后 TEB inflation_dist(米) -->
+    <param name="stuck_check_enable" value="true" />
+    <!--       导航中实时卡死检测开关: 不必等满 nav_timeout 就能发现卡死 -->
+    <param name="stuck_check_interval" value="1.5" />  <!-- 卡死检测轮询间隔(秒) -->
+    <param name="stuck_check_min_sec" value="8.0" />  <!-- 导航开始后至少运行这么久才做卡死检测(秒): 避开起步阶段 -->
+    <param name="near_goal_early_exit_dist" value="0.35" />
+    <!--       近目标提前脱困距离(米): 2026-10-29 新增。车距目标小于此值时,
+         不必等 stuck_check_min_sec, 一旦检测到震荡立刻交出收尾 -->
+    <!--       实测: 车在目标 1~7cm 处来回微调, 旧逻辑要耗 8~21 秒才判卡死 -->
+    <param name="near_goal_early_exit_sec" value="1.5" />
+    <!--       提前脱困的最短导航时长(秒), 避免刚出发就误判 -->
+    <param name="stuck_check_window" value="2.5" />  <!-- 卡死判定的滑动窗口(秒): 只看最近这段时间的位姿反馈 -->
+    <param name="stuck_direct_fallback" value="true" />  <!-- 卡死/超时后的直驱兜底开关: false=完全关闭兜底 -->
+    <param name="stuck_move_thresh" value="0.06" />  <!-- "没动"的净位移阈值(米)。2026-10-28 由0.10降到0.06: 窄口里慢慢挪不算卡死 -->
+    <!--       用户手工改为 0.10(默认 0.06) -->
+    <param name="stuck_oscill_ratio" value="2.2" />  <!-- 震荡判定比: 窗口内路径长/净位移超过此值判为原地震荡 -->
+    <param name="stuck_still_sec" value="5.0" />  <!-- 失败前观察窗(秒): 用这段历史判断失败时车是否静止 -->
+    <param name="stuck_done_dist" value="0.10" />
+    <!--       GapCross 穿完后"算作已到达"的距离门槛(米)。2026-10-28 新增, 原硬编码 0.5 -->
+    <!--       原值下剩 0.25m 就被当成到达, 上层据此播报"到达终点", 实际没进框 -->
+    <param name="end_ok_dist" value="0.08" />
+    <param name="end_ok_dist_loose" value="0.10" />
+    <!--       终点宽松到达半径(米): 精停已成功或在附近时, 距离在此内即判到达 -->
+    <param name="end_park_attempt_dist" value="1.00" />
+    <!--       导航未确认到达但距终点在此范围内时, 仍尝试精停收尾(米) -->
+    <!--       终点"算到达"的判定距离(米)。2026-10-28 新增, 原硬编码 0.6 -->
+    <!--       0.6m 太松(离终点半米也算到); 0.15 要求真正进框 -->
+
+    <!-- 十五、任务点对称绕行（已停用） -->
+    <!--   用户要求停用; 代码保留, task_mirror_enable 改回 true 即 -->
+    <!--   恢复。 -->
+    <!-- ==================================================================== -->
+    <param name="task_mirror_enable" value="false" />
+    <!--       对称绕行开关(当前 false=停用): 车→点直线被挡时, 绕到以任务点为对称中心的对面点再直驱进入 -->
+    <!--       用户 2026-10-25 要求停用; 改回 true 即恢复 -->
+    <param name="task_mirror_offset" value="0.75" />  <!-- 对称点到任务点的距离(米) -->
+    <param name="task_line_sector" value="8.0" />  <!-- 直线挡路检测的扇区半角(度): 沿车→点方向左右各取此角 -->
+    <param name="task_line_margin" value="0.10" />  <!-- 障碍要比车-点距离近这么多才算挡在直线上(米) -->
+
+    <!-- ==================================================================== -->
+    <!-- 十六、近场盲区保护 -->
+    <!--   激光过滤链丢弃近场点, 贴近障碍时它从扫描中消失; 因此"正前无回波"不能当作畅通。 -->
+    <!-- ==================================================================== -->
+    <param name="direct_blind_dist" value="0.30" />
+    <!--       近场盲区保护(直驱): 距目标小于此值且正前 ±15° 完全无回波 → 停车交精停 -->
+    <!--       激光过滤链丢弃近场点, 正前无回波≠畅通 -->
+    <param name="pd_blind_creep_v" value="0.03" />
+    <!--       近场盲区保护(精停): 同样条件下的蠕动速度(米/秒); 位移 1.2s 内 <5mm 则判精停失败 -->
+
+    <!-- ==================================================================== -->
+    <!-- 十七、任务点流程（直驱优先→导航兜底→摆正→直驱） -->
+    <!--   任务点主流程: 优先直驱; 不成则导航到附近; 摆正车体到 goalListYaw  -->
+    <!--   设定朝向; 再直驱进入; 最后精停。 -->
+    <!-- ==================================================================== -->
+    <param name="task_direct_first_max" value="1.0" />
+    <!--       任务点优先直驱的最大距离(米): 在此距离内先尝试直驱, 更远则直接导航 -->
+    <!--       直驱 9s × 0.2m/s ≈ 1.8m, 故设 2.0 -->
+    <param name="task_align_tol" value="8.0" />
+    <!--       导航停在附近后摆正车体的容差(度): 转到 goalListYaw 设定朝向 -->
+    <param name="task_align_timeout" value="10.0" />  <!-- 摆正车体超时(秒); 超时仍继续直驱(横移不依赖车头朝向) -->
+
+    <param name="task_nav_to_pd_dist" value="0.30" />
+    <!--       任务点: 导航完成后距目标在此距离内(米), 跳过"摆正车体+直驱", 直接进精停 -->
+    <!--       2026-10-28 用户要求。摆正常被旋转保护拦停白耗时间, 精停本身会收位置和朝向 -->
+
+    <!-- ==================================================================== -->
+    <!-- 原地对准转速 (2026-10-28 参数化)                                      -->
+    <!--   作用于 _turn_to_yaw: 摆正车体 / 线索点对准 / TaskMirror 对准 共用。   -->
+    <!--   期望角速度 = clamp(gain × 角度误差, ±max)。原为硬编码 2.0 / ±0.6。   -->
+    <!-- ==================================================================== -->
+    <param name="align_turn_gain" value="3.0" />
+    <!--       对准旋转 P 增益: 误差 30°(0.52rad) 时输出约 0.6rad/s 打满; 调大更快但易过冲 -->
+    <param name="align_turn_max" value="0.75" />
+    <!--       对准旋转限幅(rad/s): 0.6 ≈ 34°/s, 转 90° 最快约 2.6 秒。调小更稳但更慢 -->
+    <param name="align_block_giveup_ticks" type="int" value="60" />
+    <!--       旋转连续被净空保护拦停多少次(20Hz, 60≈3秒)才放弃对准 -->
+    <!--       原实现一被拦就放弃, 车离障碍稍近就永远对不准; 现改为容错等待 -->
+    <param name="clear_costmaps_before_goal" value="true" />
+    <!--       任务点全部结束、前往终点前清一次 move_base 代价地图(2026-10-26) -->
+    <!--       完整流程跑久了, 场地板子挪走后残留的激光点会永久留在全局 costmap -->
+    <!--       (只能被激光再次扫到才清除), 21:19 轮终点就是这么被幽灵障碍堵死的 -->
+    <!--       清理失败只告警不影响流程; 设 false 关闭 -->
+    <param name="nav_slow_near_sec" value="4.0" />
+    <param name="task_align_first" value="true" />
+    <param name="pd_align_first" value="true" />
+    <param name="pd_align_first_tol_deg" value="3.0" />
+    <param name="pd_align_timeout" value="6.0" />
+    <param name="precise_side_stop" value="0.22" />
+    <param name="precise_rear_stop" value="0.20" />
+    <param name="precise_rear_corner_stop" value="0.30" />
+    <!--       精停倒车"斜后方"阈值(米): 车角半径0.241m, 必须高于它 -->
+    <!--       精停倒车保护(米): 后方(含斜后)小于此值停止倒车; 0.18m以下是过滤盲区 -->
+    <param name="pd_slow_dist" value="0.08" />
+    <param name="pd_vs_dist_gain" value="2.4" />
+    <param name="pd_creep_v" value="0.008" />
+    <param name="end_ok_yaw" value="5.0" />
+    <param name="clue_pd_kp_angular" value="12" />
+    <param name="clue_pd_stable_frames" type="int" value="4" />
+    <!--       线索点稳定帧数: 4 帧(0.2s)即判成功(通用值 8 帧) -->
+    <param name="clue_pd_max_v" value="0.25" />
+    <param name="clue_pd_ang_max" value="1.15" />
+    <param name="pd_ang_max" value="0.45" />
+    <param name="blind_valid_ratio" value="0.25" />
+    <param name="rear_stop_dist" value="0.22" />
+    <param name="direct_rear_stop" value="0.22" />
+    <param name="direct_rear_corner_stop" value="0.32" />
+    <!--       直驱倒车"斜后方"阈值(米): 车体半对角线0.241m, 斜后车角先撞, 必须高于它 -->
+    <param name="rear_corner_stop" value="0.30" />
+    <!--       通用倒车斜后方阈值(米), 非直驱场景使用 -->
+    <param name="direct_stall_window" value="3.0" />
+    <param name="direct_stall_move" value="0.08" />
+  </node>
+</launch>
+

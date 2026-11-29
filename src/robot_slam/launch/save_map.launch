@@ -1,0 +1,8 @@
+<launch>
+  <!-- 巡航场地地图: Cartographer pbstream 导出 → pgm+yaml -->
+  <arg name="map_name" default="my_lab" />
+  <arg name="resolution" default="0.02" />
+
+  <node name="save_carto_map" pkg="robot_slam" type="save_carto_map.sh"
+        args="$(find robot_slam)/maps $(arg map_name) $(arg resolution)" output="screen" />
+</launch>

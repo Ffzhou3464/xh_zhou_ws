@@ -1,0 +1,30 @@
+scan_filter_chain:
+- name: range_filter
+  type: laser_filters/LaserScanRangeFilter
+  params:
+    use_message_range_limits: false
+    lower_threshold: 0.18   # 2026-10-31 由 0.24 降到 0.18: 0.18~0.24m 的板子重新可见,
+                            # 侧向保护才能设到 0.20 真实生效(原 0.24 等于贴着下限, 一条线).
+    upper_threshold: 100.0
+    lower_replacement_value: .inf
+- name: car_body_box
+  type: laser_filters/LaserScanBoxFilter
+  params:
+    box_frame: laser_link
+    min_x: -0.20
+    max_x: 0.18
+    min_y: -0.20   # 2026-10-31: 侧向盒子 -0.17 -> -0.20, 吞掉侧向幽灵点
+    max_y: 0.20    # 2026-10-31: 侧向盒子 0.17 -> 0.20
+    min_z: -0.15
+    max_z: 0.15
+# [实验已注释 2026-10-15] - name: rear_left_cut
+# [实验已注释]   type: laser_filters/LaserScanAngularBoundsFilterInPlace
+# [实验已注释]   params:
+# [实验已注释]     lower_angle: 2.094
+# [实验已注释]     upper_angle: 3.1416
+# [实验已注释 2026-10-15] - name: rear_right_cut
+# [实验已注释]   type: laser_filters/LaserScanAngularBoundsFilterInPlace
+# [实验已注释]   params:
+# [实验已注释]     lower_angle: -3.1416
+# [实验已注释]     upper_angle: -2.094
+# [实验已注释] 

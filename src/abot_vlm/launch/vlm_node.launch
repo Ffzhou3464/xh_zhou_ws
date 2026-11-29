@@ -1,0 +1,4 @@
+<launch>
+    <node name="vlm_node" pkg="abot_vlm" type="vlm_node.py" output="screen">
+    </node>
+</launch>

@@ -1,0 +1,21 @@
+<launch>
+    <param name="use_sim_time" value="false" />
+    
+    <!-- Cartographer SLAM节点 (参考GMapping配置) -->
+    <node name="cartographer_node" pkg="cartographer_ros"
+        type="cartographer_node" args="
+            -configuration_directory $(find abot_slam)/config
+            -configuration_basename abot.lua"
+        output="screen">
+        <!-- 与GMapping一致: 订阅scan_filtered -->
+        <remap from="scan" to="scan_filtered"/>
+        <remap from="imu" to="imu/data"/>
+    </node>
+
+    <!-- 地图生成节点 -->
+    <node name="cartographer_occupancy_grid_node" pkg="cartographer_ros"
+        type="cartographer_occupancy_grid_node" 
+        args="-resolution 0.03"
+        output="screen"/>
+    
+</launch>

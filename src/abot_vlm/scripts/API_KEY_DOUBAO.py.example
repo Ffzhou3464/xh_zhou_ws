@@ -1,0 +1,2 @@
+# Copy this file to API_KEY_DOUBAO.py and set your private API key locally.
+DOUBAO_KEY = ""

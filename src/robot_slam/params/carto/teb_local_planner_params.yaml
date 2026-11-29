@@ -1,0 +1,85 @@
+TebLocalPlannerROS:
+  # ==================== 速度限制 ====================
+  max_vel_x: 0.5       # 最大前进速度 (m/s)，狭窄区域不宜过快，0.8m/s 更安全可控
+  min_vel_x: -0.5      # 最大后退速度 (m/s)，负值表示允许倒车
+  max_vel_y: 0.5       # 最大横向速度 (m/s)，全向移动Y轴限速
+  min_vel_y: -0.5      # 最小横向速度 (m/s)，负值表示允许反向横移
+  max_vel_theta: 2.3   # 最大角速度 (rad/s)，约132°/s。2026-10-28
+  min_vel_theta: -2.3  # 最小角速度 (rad/s)，负值表示允许反向旋转
+  min_in_place_vel_theta: 0.5  # 【改】原地旋转时的最低角速度 (rad/s)。原值0.8太高导致TEB宁愿走弧线也不愿原地转，降到0.3让纯旋转轨迹更容易被选中，改善小角度转向慢的问题
+
+  # ==================== 加速度限制 ====================
+  acc_lim_x: 2.3       # X轴最大加速度 (m/s²)，适当减小使运动更平滑
+  acc_lim_y: 2.3       # Y轴最大加速度 (m/s²)
+  acc_lim_theta: 6.5   # 角加速度限制 (rad/s²)。2026-10-28: 9.0 冲过头, 回落 6.5
+
+  # ==================== 机器人外形模型 ====================
+  footprint_model:
+    type: "polygon"    # 机器人外形模型类型，polygon为多边形
+    vertices: [[-0.180, -0.160], [-0.180, 0.160], [0.180, 0.160], [0.180, -0.160]]  # 多边形顶点坐标(m)，按顺序定义机器人轮廓用于碰撞检测，对应0.36×0.32m矩形车体
+
+  # ==================== 目标容差 ====================
+  xy_goal_tolerance: 0.05        # 到达目标点的距离容差 (m)，5cm内认为到位
+  yaw_goal_tolerance: 0.03       # 到达目标点的角度容差 (rad)，约1.7°内认为到位
+  free_goal_vel: false           # 到达终点时是否允许带速通过，false要求必须在终点完全停下
+
+  # ==================== 运动学约束 ====================
+  min_turn_radius: 0.0           # 最小转弯半径 (m)，0表示可以原地旋转，适合全向底盘
+  max_global_plan_lookahead_dist: 1.0  # 全局路径最大前瞻距离 (m)，狭窄环境只看近处，避免规划太远导致卡死
+  global_plan_overwrite_orientation: false  # 不用全局路径的朝向强行覆盖局部规划，允许机器人自己调整朝向入位
+  allow_init_with_backwards_motion: true   # 允许规划初始化时倒车，适用于起始姿态尴尬的情况
+
+  # ==================== 轨迹优化器参数 ====================
+  teb_autosize: true             # 自动调整轨迹时间步长，优化更灵活
+  dt_ref: 0.2                    # 期望的轨迹点时间间隔 (s)，值越小轨迹越精细但计算量越大
+  dt_hysteresis: 0.1             # 时间间隔调整的滞后量，防止自动调整时轨迹点频繁增删抖动
+  max_samples: 40                # 优化器最大采样数，增加样本数以应对复杂狭窄环境找路
+
+  # ==================== 障碍物参数 ====================
+  min_obstacle_dist: 0.01
+  inflation_dist: 0.15           # 障碍物软膨胀距离 (m)，在此距离内产生排斥力，引导车走通道正中间。若通道宽度<0.7m建议降到0.08~0.12
+  include_dynamic_obstacles: true  # 考虑动态障碍物(如移动的人/车)
+  dynamic_obstacle_inflation_dist: 0.2  # 动态障碍物的膨胀距离 (m)，给移动物体留更多安全余量
+  obstacle_association_circumferential_radius: 1.0  # 障碍物关联的周向半径，影响优化时考虑障碍物的范围
+
+  # ==================== 障碍物影响范围 ====================
+  obstacle_poses_affected: 2     # 障碍物排斥力影响的轨迹点数量，前后5个点都会受影响
+
+  # ==================== 代价权重 ====================
+  weight_obstacle: 30.0          # 避障权重极高，狭窄环境宁可停下也不能撞墙
+  weight_inflation: 15         # 软膨胀权重，轻微排斥即可
+  weight_dynamic_obstacle: 10.0  # 动态障碍物避障权重
+  weight_final_pose: 30.0        # 终点位姿权重较高，保证最终停靠的位置和角度准确
+
+  # ==================== 运动学代价权重 ====================
+  weight_kinematics_nh: 0.0      # 非完整约束权重，0表示允许全向平移，不强制像差速车那样只能前后走
+  weight_kinematics_forward_drive: 0.1  # 【改】强制前进权重 (原值0.1)。提高到1.0更强烈惩罚倒退/横移，让小角度调整时要么直走要么原地转，减少慢悠悠的弧线扭动
+  weight_turn_radius: 0.0        # 转弯半径权重0，不惩罚小转弯半径，发挥全向底盘优势
+  weight_acc_lim_x: 1.0          # X轴加速度限制权重
+  weight_acc_lim_y: 1.0          # Y轴加速度限制权重
+  weight_acc_lim_theta: 0.1      # 角加速度限制权重
+  weight_adapt_factor: 1.0       # 权重自适应缩放因子，一般不改
+
+  # ==================== 优化器迭代参数 ====================
+  no_inner_iterations: 4         # 优化器内层迭代次数，增加以应对复杂路径找解
+  no_outer_iterations: 4         # 优化器外层迭代次数，增加以应对复杂路径找解
+  optimization_activate: true    # 激活优化器
+  optimization_verbose: false    # 不在控制台打印优化过程调试信息
+  penalty_epsilon: 0.1           # 惩罚项缩放因子，影响约束软硬程度
+  feasibility_check_no_poses: 3  # 检查前3个轨迹点是否发生碰撞，不合格则丢弃该轨迹
+
+  # ==================== 轨迹代价权重 ====================
+  weight_optimaltime: 6.0         # 时间最优权重。2026-10-28: 10.0 太急(催TEB猛转), 回落到 6.0
+  weight_shortest_path: 10.0     # 最短路径权重，鼓励走直线，减少狭窄处无用摆动
+  weight_velocity: 0.1           # 【改】速度惩罚权重 (原值1.0)。降到0.1解放速度限制，避免小角度转向时角速度被压低导致转向慢
+  exact_arc_length: true       # 精确弧长计算，开启后轨迹规划更准确但略增计算量
+  weight_viapoint: 5.0           # 虚拟路径点权重，配合全局路径点使用，防止全向底盘直接横穿偏离路线
+
+  # ==================== 恢复行为 ====================
+  recovery_behaviors:
+    - {name: "clear_costmap", type: "clear_costmap_recovery/ClearCostmapRecovery"}  # 卡死时先清除代价地图中的假障碍物
+    - {name: "rotate_recovery", type: "rotate_recovery/RotateRecovery"}              # 清完地图后原地旋转尝试脱困
+
+  # 容忍 TF 滞后，避免"Could not transform the global plan"
+  # 2026-10-28: 1.0 -> 0.5 (与 AMCL 的 0.5 对齐); 三份历史日志均无 TF 报错, 降低安全
+  transform_tolerance: 0.5

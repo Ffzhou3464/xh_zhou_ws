@@ -1,0 +1,12 @@
+<launch>
+  <arg name="model" default=""/>
+
+  <node pkg="move_base" type="move_base" respawn="false" name="move_base" output="screen">
+    <!-- ★ 原来7个文件 → 现在2个文件 -->
+    <rosparam file="$(find robot_slam)/params/carto/navigation_params.yaml" command="load" />
+    <rosparam file="$(find robot_slam)/params/carto/teb_local_planner_params.yaml" command="load" />
+    <remap from="/cmd_vel" to="/cmd_vel" />
+    <remap from="/odom" to="/odom" />
+  </node>
+</launch>
+

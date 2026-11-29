@@ -1,0 +1,109 @@
+<launch>
+  <!-- ============================================================================ -->
+  <!-- accuracy_test.launch — 跑点精度测试(参数同multi_goal, 仅换点位) -->
+  <!-- ============================================================================ -->
+  <node name="navigation_node" pkg="robot_slam" type="accuracy_test.py" output="screen">
+
+    <!-- 一、目标点列表 -->
+    <param name="goalListX"   value="0.60, 1.40, 2.20, 2.60, 1.00, 1.80" />
+    <param name="goalListY"   value="-0.80, -0.80, -0.80, -2.00, -2.40, -2.00" />
+    <param name="goalListYaw" value="0, 90, 180, -90, 180, 0" />
+
+    <!-- 二、精停判定参数 -->
+    <param name="xy_tolerance" value="0.03" />
+    <param name="yaw_tolerance" value="0.04" />
+    <param name="nav_timeout"   value="30.0" />   <!-- 单段导航超时(秒)：正常约16s；被障碍堵死时不吊死整场 -->
+    <!-- 三、安全网（布障测试新增） -->
+    <param name="guard_enable"     value="true" />   <!-- 近距保护：导航期间过近且持续→取消导航并停车 -->
+    <param name="guard_front"      value="0.21" />   <!-- 前向保护距离(m)，激光近场盲区约0.2 -->
+    <param name="guard_side"       value="0.12" />   <!-- 侧向保护距离(m) -->
+    <param name="guard_hold"       value="0.4" />    <!-- 持续秒数才触发，避免正常靠边误触发 -->
+    <param name="guard_grace"     value="2.5" />    <!-- 起步宽限期(秒)：刚发目标时不判顶撞 -->
+    <param name="guard_min_vx"    value="0.03" />   <!-- 只有确实在向前开(vx>此值)才判顶撞 -->
+    <param name="retry_enable"     value="true" />   <!-- 受困重试：失败→后退脱困→重新规划 -->
+    <param name="retry_max"        value="1" />
+    <param name="retry_backoff"    value="0.15" />   <!-- 后退距离(m) -->
+    <param name="retry_timeout"    value="15.0" />   <!-- 重试段超时(秒) -->
+    <param name="fallback_precise" value="false" />  <!-- 重试仍失败时是否回退精停流水线 -->
+    <param name="health_enable"     value="true" />   <!-- 定位看门狗：地图匹配/协方差异常 → 取消导航停车 -->
+    <param name="health_min_ratio"  value="0.25" />   <!-- 保留光束比例低于此值判为异常 -->
+    <param name="health_max_cov"    value="0.25" />   <!-- AMCL 协方差高于此值判为异常 -->
+    <param name="health_hold"       value="1.0" />    <!-- 持续秒数才触发 -->
+
+    <!-- 三、近距离直驱参数 -->
+    <param name="close_range_direct_dist"  value="0.9" />   <!-- 触发直驱的距离阈值 -->
+    <param name="close_range_direct_timeout" value="9.0" /> <!-- 直驱超时 -->
+    <param name="close_range_kp"           value="1.2" />   <!-- 直驱P控制增益 -->
+    <param name="close_range_max_v"        value="0.2" />  <!-- 直驱最大速度 -->
+    <param name="close_range_slow_dist"    value="0.10" />  <!-- 直驱减速距离 -->
+    <param name="close_range_slow_v"       value="0.12" />  <!-- 直驱慢速 -->
+    <param name="close_range_precise_dist" value="0.1" />  <!-- 直驱极慢距离 -->
+    <param name="close_range_precise_v"    value="0.080" /> <!-- 直驱极慢速度 -->
+    <param name="close_range_tolerance"    value="0.08" />  <!-- 切换到精停的距离 -->
+    <param name="close_range_no_progress_max" type="int" value="55" /> <!-- 无进展退出计数 -->
+
+    <!-- 直驱挡路改导航（行进方向有障碍且在剩余路程内 → 改走导航） -->
+    <param name="direct_block_enable"  value="true" />  <!-- 行进方向有障碍且在剩余路程内 → 改走导航 -->
+    <param name="direct_block_dist"    value="0.22" />  <!-- 挡路判定距离(m)：行进方向窄扇区净空小于此值算被挡 -->
+    <param name="direct_block_sector"  value="30.0" />  <!-- 挡路检测扇区宽度(度) -->
+    <param name="direct_block_margin"  value="0.05" />  <!-- 障碍进入"剩余路程+此余量"内才判挡路 -->
+    <param name="direct_block_ticks"   type="int" value="8" /> <!-- 挡路需连续满足的周期数(20Hz下8≈0.4s，防抖动误判) -->
+    <param name="direct_block_goal_zone" value="0.30" /> <!-- 距目标此半径内不交导航, 受阻则提前交给精停 -->
+    <param name="direct_fallback_nav"  value="true" />  <!-- 被挡后是否改走 move_base 导航绕行 -->
+
+    <!-- 旋转扫掠保护：转向时车角会扫过四周，净空不足时禁止旋转 -->
+    <param name="rot_clear_dist"      value="0.26" /> <!-- 直驱旋转保护距离(m)，≥车体半对角线(0.36x0.32m车≈0.24m)+0.02 -->
+    <param name="precise_rot_clear"   value="0.15" /> <!-- 精停旋转保护距离(m)，只看侧后方，正前方任务盒不拦 -->
+    <param name="scan_yaw_offset"     value="0.0" />  <!-- 激光安装角修正(度)，按 tf_echo base_footprint 激光frame 的yaw填写 -->
+
+    <!-- 路径跟随直驱（新方案，确认可靠后再启用）：取 move_base 全局路径低速跟随，能按地图绕开门/板 -->
+    <param name="path_follow_enable"        value="false" />
+    <param name="path_follow_lookahead"     value="0.15" /> <!-- 纯追踪前视距离(m) -->
+    <param name="path_follow_max_v"         value="0.12" /> <!-- 跟随最大速度(m/s) -->
+    <param name="path_follow_kp"            value="1.0" />
+    <param name="path_follow_timeout"       value="25.0" />
+    <param name="path_follow_replan_period" value="1.0" />  <!-- 重规划周期(秒) -->
+    <param name="path_follow_plan_service"  value="move_base/make_plan" />
+
+    <!-- 四、精停控制参数 -->
+    <param name="pd_trigger_dist"  value="0.8" />   <!-- 触发精停流程的初始距离 -->
+    <param name="pd_timeout"       value="10.0" />  <!-- 精停超时 -->
+    <param name="precise_park_timeout" value="15.0" />
+    <param name="pd_max_v"         value="0.15" />  <!-- 精停最大速度 -->
+    <param name="pd_min_v"         value="0.05" />  <!-- 精停最小速度 -->
+    <param name="pd_kp_angular"    value="1.8" />   <!-- 精停角速度P增益 -->
+    <param name="pd_stable_frames" value="8" />      <!-- 精停稳定帧数 -->
+    <param name="pd_acc_linear"    value="0.30" />  <!-- 精停加速度限制 -->
+
+    <!-- 五、激光安全参数（直驱用标准阈值） -->
+    <param name="front_stop_dist"  value="0.25" />
+    <param name="front_slow_dist"  value="0.35" />
+    <param name="front_slow_v"     value="0.034" />
+    <param name="side_stop_dist"   value="0.20" />
+    <param name="any_stop_dist"    value="0.06" />
+
+    <!-- 六、激光安全参数（精停用放宽阈值，盒墙不是障碍） -->
+    <param name="precise_front_stop" value="0.04" />
+    <param name="precise_any_stop"   value="0.03" />
+
+    <!-- 七、cmd_vel 加速度平滑参数 -->
+    <param name="enable_cmd_smoothing" value="true" />
+    <param name="max_acc_x"  value="0.50" />
+    <param name="max_acc_y"  value="0.50" />
+    <param name="max_acc_wz" value="1.50" />
+
+    <!-- 八、TF 坐标系 & 话题设置 -->
+    <param name="scan_topic" value="/scan_filtered" />
+    <param name="initial_pose_x" value="1.374" />
+    <param name="initial_pose_y" value="-2.856" />
+    <param name="initial_pose_yaw" value="-7.1" />
+    <param name="map_frame"  value="map" />
+    <param name="base_frame" value="base_footprint" />
+
+    <!-- 九、启动兼容参数 -->
+    <param name="auto_start" value="false" />
+
+  </node>
+</launch>
+
+

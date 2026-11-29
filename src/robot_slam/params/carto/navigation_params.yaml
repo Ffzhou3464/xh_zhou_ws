@@ -1,0 +1,107 @@
+# ============================================================================
+# navigation_params.yaml — 导航全参数合并版（不含TEB）
+# 包含：move_base / GlobalPlanner / global_costmap / local_costmap
+# 参数值已还原为您最初的设定值，并添加详细调参说明
+# ============================================================================
+
+# ======================== move_base 核心控制参数 ========================
+# move_base 是 ROS 导航的顶层调度节点，负责协调全局和局部规划器
+shutdown_costmaps: false        # 当没有导航目标时，是否关闭代价地图以节省计算资源。false表示始终开启，响应更快
+controller_frequency: 10.0      # 局部规划器(TEB)的执行频率(Hz)。10Hz即每0.1秒输出一次速度指令
+controller_patience: 15.0       # 局部规划器连续失败多少秒后，认为局部规划卡死，触发全局重规划
+planner_frequency: 5.0          # 全局规划器的执行频率(Hz)。5Hz即每0.2秒重新计算一次全局路径
+planner_patience: 5.0           # 全局规划器连续失败多少秒后，认为全局规划卡死，触发恢复行为(如旋转清障)
+oscillation_timeout: 10.0       # 机器人原地震荡(来回徘徊)超过该时间(秒)后，触发恢复行为
+oscillation_distance: 0.2       # 判定为震荡的最小移动距离(米)，小于此距离视为原地不动
+base_local_planner: "teb_local_planner/TebLocalPlannerROS"  # 指定使用的局部规划器插件(TEB时间最优算法)
+base_global_planner: "global_planner/GlobalPlanner"         # 指定使用的全局规划器插件(Dijkstra/A*)
+
+# ======================== 全局规划器参数 ========================
+# 负责在全局静态地图上搜索出一条从起点到终点的最短无碰撞路径
+GlobalPlanner:
+  old_navfn_behavior: false     # 是否使用旧版navfn的行为，默认false
+  use_quadratic: true           # 使用二次方程近似计算势场，比简单计算更精确，默认true
+  use_dijkstra: true            # 使用 Dijkstra 算法(保证全局最优但稍慢)。若设为false则使用A*算法(快但不保证最优)
+  use_grid_path: false          # false: 使用梯度下降法提取路径(更平滑)；true: 沿网格边界提取(呈锯齿状)
+  allow_unknown: true           # 允许规划器穿过未知区域。需配合代价地图的 track_unknown_space: true 使用
+  planner_window_x: 0.0         # 规划窗口大小(米)，0.0表示使用整个地图
+  planner_window_y: 0.0
+  default_tolerance: 0.05       # 目标点容差(米)。若目标点在障碍物内，会在该半径内寻找最近可用点作为终点
+  publish_scale: 100            # 发布的势场可视化点云的缩放比例
+  planner_costmap_publish_frequency: 3  # 规划器代价地图发布频率，0.0不发布
+  lethal_cost: 253              # 致命障碍物代价值(253为默认，255是绝对不可越过)
+  neutral_cost: 50              # 中性代价值(无障碍区域的底层代价)
+  cost_factor: 3.0              # 代价地图代价值的乘积因子，放大障碍物影响
+  publish_potential: true        # 是否发布势场(用于RViz可视化调试)
+
+# ======================== 全局代价地图 ========================
+# 用于宏观路径规划，基于静态地图+传感器数据，覆盖全图
+global_costmap:
+  global_frame: map             # 全局坐标系(地图坐标系)
+  robot_base_frame: base_link   # 机器人底盘坐标系
+  update_frequency: 10.0        # 代价地图更新频率(Hz)
+  publish_frequency: 10.0       # 代价地图发布到RViz的频率
+  resolution: 0.1               # 地图分辨率(米/格)。越小越精细，但越耗内存和算力
+  static_map: true              # true: 使用 map_server 提供的静态地图作为底层
+
+  # --- 障碍物感知 ---
+  obstacle_range: 3.6             # 激光雷达检测并"标记"障碍物的最大距离(米)。超过此距离的点不作为障碍物
+  raytrace_range: 4.0           # 激光射线追踪"清除"虚假障碍物的最大距离(米)。一般略大于obstacle_range以防残留
+  map_type: costmap             # 代价地图类型
+
+  footprint: [[-0.180, -0.165], [-0.180, 0.165], [0.180, 0.165], [0.180, -0.165]]
+
+  # --- 膨胀参数 ---
+  inflation_radius: 0.02        # 障碍物膨胀半径(米)。2026-10-28 由0.01提到0.06: 原值等于没有安全余量,
+                                # 轮子外缘到 footprint 只有 15mm, 叠加定位漂移/横移侧滑必然擦板
+                                # 窄道仍能进: 硬约束是 TEB 的 min_obstacle_dist=0.04, inflation 只影响"愿不愿走中间"
+  cost_scaling_factor: 3.0      # 代价衰减因子。2026-10-28 由3.0提到8.0, 配合 inflation 0.06: 只让贴墙处有代价, 通道中间仍便宜值越大，离障碍物稍远一点代价就迅速降到0。
+                                # 值越大衰减越快: 0.06m 半径配 8.0, 只有贴墙 2~3cm 内有明显代价
+
+  # --- 传感器源 ---
+  observation_sources: scan     # 感知源名称(可自定义，需与下方对应)
+  scan:
+    sensor_frame: laser_link    # 激光雷达坐标系
+    data_type: LaserScan        # 数据类型：激光扫描
+    topic: scan_filtered        # 订阅的雷达话题(经过滤波处理的)
+    marking: true               # true: 允许该传感器向代价地图"添加"障碍物
+    clearing: true              # true: 允许该传感器通过射线追踪"清除"过时障碍物
+
+# ======================== 局部代价地图 ========================
+# 用于局部避障和路径跟随，围绕机器人的滚动窗口，不依赖静态地图
+local_costmap:
+  global_frame: odom            # 局部坐标系(里程计坐标系，保证局部平滑)
+  robot_base_frame: base_link
+  update_frequency: 10.0
+  publish_frequency: 10.0
+  transform_tolerance: 0.2      # TF坐标变换的时间容差(秒)，超过此延迟会报警
+  static_map: false             # false: 不使用静态地图，使用滚动窗口
+  rolling_window: true          # true: 代价地图始终跟随机器人移动，只保留周围区域
+  width: 4                      # 滚动窗口宽度(米)
+  height: 4                     # 滚动窗口高度(米)
+  resolution: 0.02              # 分辨率(0.02m/格)。局部地图通常比全局更精细，便于避障
+
+  # --- 障碍物感知 ---
+  obstacle_range: 3
+  raytrace_range: 3.5
+  map_type: costmap
+
+  # --- 碰撞模型 ---
+  footprint: [[-0.180, -0.160], [-0.180, 0.160], [0.180, 0.160], [0.180, -0.160]]
+  
+  # ... 保留原有参数 ...
+  # ★ 补全：与全局代价地图一致
+  inflation_radius: 0.01
+  cost_scaling_factor: 6.0
+ 
+
+
+  # --- 传感器源 ---
+  observation_sources: scan
+  scan:
+    sensor_frame: laser_link
+    data_type: LaserScan
+    topic: scan_filtered
+    marking: true
+    clearing: true
+     

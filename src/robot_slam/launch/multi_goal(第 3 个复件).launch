@@ -1,0 +1,126 @@
+<launch>
+    <node name="navigation_node" pkg="robot_slam" type="main.py" output="screen">
+
+        <param name="goalListX"    value="1.20,  1.20,  1.20,  1.60,  1.60,  1.60,  2.00,  2.00,  2.00,  0.10,  1.60,  3.12,  1.60,  -0.00" />
+        <param name="goalListY"    value="1.20,  1.60,  2.00,  1.20,  1.60,  2.00,  1.20,  1.60,  2.00,  1.60,  3.10,  1.60,  0.10,  3.25" />
+        <param name="goalListYaw"  value="90,     90,     90,     90,    90,   90,   90,   90,   90,   90,  0,    -90,  -180,     -180" />
+
+        <!-- 一、直接导航 -->
+        <param name="enable_direct_center" value="false"/>
+        <param name="direct_center_timeout" value="15.0"/>
+        <param name="direct_center_tolerance" value="0.07"/>
+        <param name="skip_direct_if_path_blocked" value="true"/>
+        <param name="current_path_width" value="0.38"/>
+        <param name="current_path_min_points" type="int" value="4"/>
+
+        <!-- 二、入口生成 -->
+        <param name="entry_offset" value="0.30"/>
+        <param name="enable_entry_recognition" value="false"/>
+
+        <!-- 三、四面条带检测 -->
+        <param name="target_box_half_size" value="0.20"/>
+        <param name="side_detect_width" value="0.08"/>
+        <param name="side_detect_min_points" type="int" value="5"/>
+
+        <!-- 四、圆形开孔检测 -->
+        <param name="enable_opening_circle_detect" value="true"/>
+        <param name="opening_detect_radius" value="0.35"/>
+        <param name="opening_ring_width" value="0.06"/>
+        <param name="opening_min_clear_diff" type="int" value="3"/>
+        <param name="opening_best_bonus" value="55.0"/>
+        <param name="opening_not_best_penalty" value="28.0"/>
+        <param name="opening_count_weight" value="11.0"/>
+        <param name="opening_unknown_penalty" value="0.0"/>
+
+        <!-- 五、路径走廊检测 -->
+        <param name="path_corridor_width" value="0.42"/>
+        <param name="path_corridor_min_points" type="int" value="6"/>
+        <param name="path_corridor_ignore_near_start" value="0.06"/>
+        <param name="path_corridor_ignore_near_goal" value="0.08"/>
+
+        <!-- 六、旧版corridor -->
+        <param name="corridor_width" value="0.35"/>
+        <param name="corridor_min_points" type="int" value="5"/>
+
+        <!-- 七、激光数据采集 -->
+        <param name="scan_memory_time" value="0.2"/>
+        <param name="recognition_max_range" value="1.0"/>
+        <param name="max_entries_to_try" type="int" value="4"/>
+
+        <!-- 八、move_base导航到入口 -->
+        <param name="nav_timeout" value="30.0"/>
+        <param name="entry_reached_tolerance" value="0.22"/>
+
+        <!-- 九、P控制直驱入口 -->
+        <param name="direct_entry_timeout" value="13.0"/>
+        <param name="direct_entry_kp" value="0.8"/>
+        <param name="direct_entry_max_v" value="0.1"/>
+        <param name="direct_entry_tolerance" value="0.22"/>
+        <param name="direct_entry_start_max_dist" value="3.0"/>
+        <param name="direct_block_max_count" type="int" value="4"/>
+        <param name="direct_no_progress_max_count" type="int" value="55"/>
+
+        <!-- 十、脱困 -->
+        <param name="backoff_time" value="0.7"/>
+        <param name="backoff_speed" value="0.085"/>
+
+        <!-- 十一、偏航对准 -->
+        <param name="yaw_tolerance" value="0.12"/>
+        <param name="align_timeout" value="10.0"/>
+        <param name="kp_yaw" value="1.20"/>
+        <param name="kd_yaw" value="2.50"/>
+        <param name="max_align_wz" value="0.90"/>
+        <param name="align_accept_yaw_error" value="0.30"/>
+
+        <!-- 十二、入库控制 -->
+        <param name="enter_timeout" value="20.0"/>
+        <param name="xy_tolerance" value="0.06"/>
+        <param name="kp_enter" value="1.12"/>
+        <param name="max_enter_v" value="0.120"/>
+        <param name="max_enter_wz" value="0.40"/>
+        <param name="kp_enter_yaw" value="0.80"/>
+        <param name="slow_dist" value="0.0"/>
+        <param name="precise_dist" value="0.0"/>
+        <param name="slow_v" value="0.070"/>
+        <param name="precise_v" value="0.028"/>
+        <param name="min_v" value="0.004"/>
+
+        <!-- 十三、入库深度 -->
+        <param name="park_deep_offset" value="0.05"/>
+
+        <!-- 十四、L型挡板停车条件 -->
+        <param name="obstacle_park_accept_dist" value="0.06"/>
+        <param name="obstacle_park_front_min" value="0.10"/>
+        <!-- [修复] 0.16→0.30 必须大于front_stop_dist(0.25)否则永远停不好 -->
+        <param name="obstacle_park_front_max" value="0.30"/>
+        <param name="obstacle_park_yaw_tolerance" value="0.10"/>
+        <param name="obstacle_park_enter_travel_min" value="0.30"/>
+
+        <!-- 十五、退出参数 -->
+        <!-- [修复] true→false 禁用自动退出，OCR完成后再手动退出 -->
+        <param name="exit_after_success" value="false"/>
+        <param name="exit_distance" value="0.40"/>
+        <param name="exit_speed" value="0.090"/>
+
+        <!-- 十六、激光安全 -->
+        <param name="front_stop_dist" value="0.25"/>
+        <param name="front_slow_dist" value="0.35"/>
+        <param name="front_slow_v" value="0.034"/>
+        <param name="side_stop_dist" value="0.20"/>
+        <param name="any_stop_dist" value="0.10"/>
+        <param name="max_block_count" type="int" value="2"/>
+
+        <!-- 十七、加速度平滑 -->
+        <param name="enable_cmd_smoothing" value="true"/>
+        <param name="max_acc_x" value="1.00"/>
+        <param name="max_acc_y" value="1.00"/>
+        <param name="max_acc_wz" value="2.30"/>
+
+        <!-- 十八、TF & 话题 -->
+        <param name="scan_topic" value="/scan_filtered"/>
+        <param name="map_frame" value="map"/>
+        <param name="base_frame" value="base_footprint"/>
+
+    </node>
+</launch>
+

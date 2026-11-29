@@ -1,0 +1,49 @@
+# ===== SBPL 全局规划器配置 (全向麦轮底盘, 窄道场景) =====
+# 替代 global_planner/GlobalPlanner，使用运动基元搜索而非网格搜索
+# 路径天生满足麦轮运动学约束，窄道里支持横移穿过
+
+SBPLLatticePlanner:
+  # ---- 算法选型 ----
+  # ARAPlanner = ARA* (Anytime Repairing A*)
+  # 行为：先快速出一条可行路径，剩余时间逐轮优化到更短
+  # 窄道好处：不会因为求最优解卡死，先保证能走，再慢慢改
+  planner_type: "ARAPlanner"
+
+  # 单次规划的时间上限 (秒)
+  # 5.0s: planner_frequency=3Hz 时，每次周期有 0.33s，5s 够跑 15 轮优化
+  # ARA* 在此时间内反复改进路径，到期返回当前最佳
+  allocated_time: 5.0
+
+  # ARA* 初始次优系数
+  # 3.0 表示首次出解允许路径代价是最优解的 3 倍
+  # 越大首次出解越快（放宽搜索），后续逐轮收紧到 1.0 (最优)
+  initial_epsilon: 3.0
+
+  # ---- 状态空间 ----
+  # XYThetaLattice: 格点包含 (x, y, θ) 三维状态
+  # 对比 XYLattice (仅 x,y) 多了朝向维度，转角路径更准
+  environment_type: "XYThetaLattice"
+
+  # 运动基元文件路径
+  # abot_omni.mprim: 416 个基元，含前进/后退/横移/斜向/转向
+  # 每个基元是一小段运动学可行的短轨迹 (0.4s 或 0.7s)
+  motion_primitive_filename: "$(find robot_slam)/params/carto/abot_omni.mprim"
+
+  # 前向搜索: 从起点向目标搜 (true)
+  # 后向搜索: 从目标向起点搜 (false)
+  # 窄道推荐前向，起点附近窄道先验证可行性
+  forward_search: true
+
+  # ---- 代价阈值 ----
+  # cost >= 250 的格子视为不可通行 (>=253 为致命障碍物)
+  # 配合 costmap_common 的 inflation_radius=0.05m 使用
+  lethal_obstacle: 250
+
+  # ---- 目标容差 ----
+  # 位置容差 0.1m (10cm): 规划路径终点距目标 10cm 内算到达
+  # 与 costmap resolution=0.1m 对齐，正好 1 格
+  goal_position_tolerance: 0.1
+
+  # 角度容差 0.05rad (约 2.87°): 朝向误差在此范围内算到位
+  # TEB 的 yaw_goal_tolerance=0.03rad 更严格，全局规划可放宽
+  goal_angle_tolerance: 0.05

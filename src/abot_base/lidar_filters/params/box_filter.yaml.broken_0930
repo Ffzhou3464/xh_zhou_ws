@@ -1,0 +1,28 @@
+scan_filter_chain:
+- name: range_filter
+  type: laser_filters/LaserScanRangeFilter
+  params:
+    use_message_range_limits: false
+    lower_threshold: 0.28
+    upper_threshold: 100.0
+    lower_replacement_value: .inf
+- name: car_body_box
+  type: laser_filters/LaserScanBoxFilter
+  params:
+    box_frame: laser_link
+    min_x: -0.24
+    max_x: 0.22
+    min_y: -0.22
+    max_y: 0.22
+    min_z: -0.15
+    max_z: 0.15
+- name: rear_left_cut
+  type: laser_filters/LaserScanAngularBoundsFilterInPlace
+#    params:
+    lower_angle: 2.094
+    upper_angle: 3.1416
+- name: rear_right_cut
+  type: laser_filters/LaserScanAngularBoundsFilterInPlace
+#    params:
+    lower_angle: -3.1416
+    upper_angle: -2.094

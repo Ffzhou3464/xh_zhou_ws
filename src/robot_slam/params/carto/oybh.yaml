@@ -1,0 +1,74 @@
+TebLocalPlannerROS:
+  max_vel_x: 0.45              # [大幅降低] 从0.8降到0.45。0.45是最优平衡点，既不慢，跟踪误差又在可控范围(约3cm)
+  max_vel_x_backwards: 0.4     # [降低] 倒车0.3，视线不好不能快
+  min_vel_x: -0.45             # 匹配max_vel_x
+  
+  max_vel_y: 0.2               # [大幅降低] 从0.8降到0.2！麦轮横移最易打滑，0.2的误差约2.5cm，刚好卡在安全余量内
+  min_vel_y: -0.2              # 匹配max_vel_y
+  
+  max_vel_theta: 1.2           # [大幅降低] 从2.2降到1.2。2.2急转车尾甩动超3cm必撞墙，1.2约69°/秒，柔和安全
+  min_vel_theta: -1.2          # 匹配max_vel_theta
+  
+  min_in_place_vel_theta: 0.5  # [降低] 0.8原地起步太猛容易抖动，0.5刚好够用力
+
+  # --------------------- 加速度限制 (平滑防滑版) ---------------------
+  acc_lim_x: 0.6               # [降低] 从1.0降到0.8。0.45的速度用0.8加速，0.5秒加满，起步非常平滑不打滑
+  acc_lim_y: 0.6               # [大幅降低] 从1.0降到0.6！横向加速是打滑重灾区，必须极度克制
+  acc_lim_theta: 0.6           # [大幅降低] 从1.5降到0.8。旋转加速度大容易导致车体甩尾擦墙，0.8非常稳
+
+  footprint_model:
+    type: "polygon"              # 机器人外形模型类型，polygon为多边形
+    vertices: [[-0.185, -0.18], [-0.185, 0.18], [0.185, 0.18], [0.185, -0.18]] # 多边形顶点坐标，按顺序定义机器人轮廓用于碰撞检测
+
+  xy_goal_tolerance: 0.04        # 到达目标点的距离容差 (m)，4cm内认为到位
+  yaw_goal_tolerance: 0.03       # 到达目标点的角度容差 (rad)，约2.8度内认为到位
+  free_goal_vel: false           # 到达终点时是否允许带速通过，false要求必须在终点完全停下
+
+  min_turn_radius: 0.0           # 最小转弯半径 (m)，0表示可以原地旋转，适合全向底盘
+  max_global_plan_lookahead_dist: 1.5 # 全局路径最大前瞻距离 (m)，狭窄环境只看近处，避免规划太远导致卡死
+  global_plan_overwrite_orientation: false # 不用全局路径的朝向强行覆盖局部规划，允许机器人自己调整朝向入位
+  allow_init_with_backwards_motion: true # 允许规划初始化时倒车，适用于起始姿态尴尬的情况
+
+  teb_autosize: true             # 自动调整轨迹时间步长，优化更灵活
+  dt_ref: 0.2                    # 期望的轨迹点时间间隔 (s)，值越小轨迹越精细但计算量越大
+  dt_hysteresis: 0.1             # 时间间隔调整的滞后量，防止自动调整时轨迹点频繁增删抖动
+  max_samples: 60                # 优化器最大采样数，增加样本数以应对复杂狭窄环境找路
+
+  min_obstacle_dist: 0.01        # 机器人与障碍物的最小硬容许距离 (m)，贴得太近会强制避障
+  inflation_dist: 0.15          # 障碍物软膨胀距离 (m)，在此距离内产生排斥力，引导车走通道正中间
+  include_dynamic_obstacles: true # 考虑动态障碍物(如移动的人/车)
+  dynamic_obstacle_inflation_dist: 0.15 # 动态障碍物的膨胀距离 (m)，给移动物体留更多安全余量
+  obstacle_association_circumferential_radius: 0.5 # 障碍物关联的周向半径，影响优化时考虑障碍物的范围
+
+  obstacle_poses_affected: 2     # 障碍物排斥力影响的轨迹点数量，前后6个点都会受影响
+  weight_obstacle: 50.0          # 避障权重极高，狭窄环境宁可停下也不能撞墙
+  weight_inflation: 20         # 软膨胀权重，轻微排斥即可
+  weight_dynamic_obstacle: 30    # 动态障碍物避障权重
+  weight_final_pose: 40.0        # 终点位姿权重较高，保证最终停靠的位置和角度准确
+
+  weight_kinematics_nh: 0       # 非完整约束权重，0表示允许全向平移，不强制像差速车那样只能前后走
+  weight_kinematics_forward_drive: 0.1 # 强制前进权重极低，允许随时倒车或横向走
+  weight_turn_radius: 0.0        # 转弯半径权重0，不惩罚小转弯半径，发挥全向底盘优势
+  weight_acc_lim_x: 1.0          # X轴加速度限制权重
+  weight_acc_lim_y: 1.0          # Y轴加速度限制权重
+  weight_acc_lim_theta: 1.0      # 角加速度限制权重
+  weight_adapt_factor: 1.0       # 权重自适应缩放因子，一般不改
+
+  no_inner_iterations: 5         # 优化器内层迭代次数，增加以应对复杂路径找解
+  no_outer_iterations: 4         # 优化器外层迭代次数，增加以应对复杂路径找解
+  optimization_activate: true     # 激活优化器
+  optimization_verbose: false    # 不在控制台打印优化过程调试信息
+  penalty_epsilon: 0.1           # 惩罚项缩放因子，影响约束软硬程度
+  feasibility_check_no_poses: 2  # 检查前5个轨迹点是否发生碰撞，不合格则丢弃该轨迹
+
+  weight_optimaltime: 5.0        # 时间最优权重，较低值让车不盲目求快，防止狭窄处失控冲撞
+  weight_shortest_path: 1.0      # 最短路径权重，鼓励走直线，减少狭窄处无用摆动
+  #new
+  weight_velocity: 1.5           # 速度惩罚权重，大于1会压低实际规划速度，防止平移调整时移过头(超调)
+  exact_arc_length: false         # 开启精确弧长计算，轨迹规划更准确，但略增计算量
+  weight_viapoint: 1             # 虚拟路径点权重，配合全局路径点使用，防止全向底盘直接横穿偏离路线
+
+  recovery_behaviors:
+    - {name: "clear_costmap", type: "clear_costmap_recovery/ClearCostmapRecovery"}
+    - {name: "rotate_recovery", type: "rotate_recovery/RotateRecovery"}   # 卡死时的恢复行为：原地旋转尝试脱困
+

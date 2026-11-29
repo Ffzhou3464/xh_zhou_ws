@@ -1,0 +1,9 @@
+<launch>
+  <!-- 第一个节点：多目标导航 -->
+  <node name="multi_goal" pkg="robot_slam" type="shoot_2025_new.py" output="screen">
+      <param name="goalListX" value="   0.90, 0.85,  0.85,  0,  0,  0.09"/>
+      <param name="goalListY" value="  -0.40, -1.60, -2.80, -3.25, -0.80, -2.10"/>
+      <param name="goalListYaw" value=" 0.00,  0.00,  0.00,  0.00,   0.0,   0.0"/>
+  </node>  <!-- 必须闭合！-->
+
+</launch>

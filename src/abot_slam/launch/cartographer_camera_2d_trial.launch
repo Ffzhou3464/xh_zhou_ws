@@ -1,0 +1,30 @@
+<launch>
+  <!-- Experimental 2D mapping; requires astra.launch running separately. -->
+  <param name="use_sim_time" value="false"/>
+  <node pkg="topic_tools" type="throttle" name="camera_cloud_5hz"
+        args="messages /camera/depth/points 5 /camera/depth/points_5hz" output="screen"/>
+  <node pkg="pointcloud_to_laserscan" type="pointcloud_to_laserscan_node"
+        name="camera_virtual_scan" output="screen">
+    <remap from="cloud_in" to="/camera/depth/points_5hz"/>
+    <remap from="scan" to="/camera/scan_virtual"/>
+    <param name="target_frame" value="base_link"/>
+    <param name="min_height" value="0.08"/>
+    <param name="max_height" value="0.30"/>
+    <param name="angle_min" value="-0.8"/>
+    <param name="angle_max" value="0.8"/>
+    <param name="angle_increment" value="0.01"/>
+    <param name="scan_time" value="0.2"/>
+    <param name="range_min" value="0.25"/>
+    <param name="range_max" value="2.5"/>
+    <param name="concurrency_level" value="1"/>
+  </node>
+  <node pkg="cartographer_ros" type="cartographer_node" name="cartographer_node"
+        args="-configuration_directory $(find abot_slam)/config -configuration_basename abot_camera_2d_trial.lua"
+        output="screen">
+    <remap from="scan_1" to="/scan_filtered"/>
+    <remap from="scan_2" to="/camera/scan_virtual"/>
+    <remap from="imu" to="/imu/data"/>
+  </node>
+  <node pkg="cartographer_ros" type="cartographer_occupancy_grid_node"
+        name="cartographer_occupancy_grid_node" args="-resolution 0.03" output="screen"/>
+</launch>
